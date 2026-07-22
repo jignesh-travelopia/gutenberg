@@ -28,6 +28,10 @@ npm run build # Production build
     -   `/docs/how-to-guides/` - Implementation tutorials
     -   `/docs/reference-guides/` - API documentation
 
+## Scoped instructions
+
+Before editing a subtree, check for the closest applicable `AGENTS.md`.
+
 ## Testing instructions
 
 > **Note**: PHP/E2E tests require `wp-env-test` running.
