@@ -32,12 +32,13 @@ class Tests_Notes_Mention_Kses extends WP_UnitTestCase {
 	public function test_comment_kses_strips_mention_span_by_default() {
 		// Baseline proving the allowance is required at all: without the
 		// notes filter, the comment kses context strips `span` entirely.
-		// WordPress trunk ships the allowance natively (see r62832), hooked
-		// as `_wp_kses_allow_note_mention_span`, so detach that one too.
-		remove_filter( 'wp_kses_allowed_html', 'gutenberg_notes_allow_mention_span' );
-		remove_filter( 'wp_kses_allowed_html', '_wp_kses_allow_note_mention_span' );
+		$removed_filters = $this->remove_mention_span_allowlist_filters();
 
-		$stripped = wp_kses( self::MENTION_CONTENT, 'pre_comment_content' );
+		try {
+			$stripped = wp_kses( self::MENTION_CONTENT, 'pre_comment_content' );
+		} finally {
+			$this->restore_mention_span_allowlist_filters( $removed_filters );
+		}
 
 		$this->assertSame( 'Hi @admin!', $stripped );
 	}
@@ -220,5 +221,45 @@ class Tests_Notes_Mention_Kses extends WP_UnitTestCase {
 			'comment_author_email' => 'note-author@example.org',
 			'comment_agent'        => '',
 		);
+	}
+
+	/**
+	 * Temporarily removes note mention span allowlist filters.
+	 *
+	 * WordPress 7.1+ carries the same allowance in core. The test suite may run
+	 * against either implementation, so remove whichever filters are active.
+	 *
+	 * @return array<string, int> Removed callback names mapped to priorities.
+	 */
+	private function remove_mention_span_allowlist_filters() {
+		$removed_filters = array();
+		$callbacks       = array(
+			'gutenberg_notes_allow_mention_span',
+			'_wp_kses_allow_note_mention_span',
+		);
+
+		foreach ( $callbacks as $callback ) {
+			$priority = has_filter( 'wp_kses_allowed_html', $callback );
+
+			if ( false === $priority ) {
+				continue;
+			}
+
+			remove_filter( 'wp_kses_allowed_html', $callback, $priority );
+			$removed_filters[ $callback ] = $priority;
+		}
+
+		return $removed_filters;
+	}
+
+	/**
+	 * Restores note mention span allowlist filters removed for a baseline test.
+	 *
+	 * @param array<string, int> $filters Callback names mapped to priorities.
+	 */
+	private function restore_mention_span_allowlist_filters( $filters ) {
+		foreach ( $filters as $callback => $priority ) {
+			add_filter( 'wp_kses_allowed_html', $callback, $priority, 2 );
+		}
 	}
 }
