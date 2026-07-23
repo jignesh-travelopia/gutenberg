@@ -247,16 +247,26 @@ export function RichTextWrapper(
 	const shouldDisableEditing =
 		readOnly || disableBoundBlock || shouldDisableForPattern;
 
-	// `hasEditableRoot` tracks the *selected* block, so it also affects
-	// unselected instances: the `tabIndex` branch below strips an explicit
-	// `tabIndex={ 0 }` (as set by `useBlockProps`) while the wrapper is the
-	// editing host. Instances without one are only affected while selected,
-	// so they can skip subscribing to the block editor store.
-	const needsEditableRoot = isBlockSelected || props.tabIndex === 0;
-	const hasEditableRoot = useSelect(
+	// Setting tabIndex to 0 is unnecessary, the element is already focusable
+	// because it's contentEditable. This also fixes a Safari bug where it's
+	// not possible to Shift+Click multi select blocks when Shift Clicking
+	// into an element with tabIndex because Safari will focus the element.
+	// However, Safari will correctly ignore nested contentEditable elements.
+	// While the writing flow wrapper is contentEditable (the selected block
+	// supports `editableRoot`), nested editable elements are no longer
+	// focusable areas on their own, so an explicit tabIndex restores their
+	// focusability.
+	const tabIndex = useSelect(
 		( select ) => {
-			if ( ! needsEditableRoot ) {
-				return false;
+			// `canHostEditableRoot` tracks the *selected* block, not this one.
+			// Subscribe only when a branch below can apply: this instance is
+			// selected, or it renders an explicit `tabIndex={ 0 }` to strip
+			// while another block is the editing host. Otherwise skip the store.
+			if (
+				shouldDisableEditing ||
+				! ( isBlockSelected || props.tabIndex === 0 )
+			) {
+				return props.tabIndex;
 			}
 
 			const { getSelectedBlockClientId, canHostEditableRoot } = unlock(
@@ -265,9 +275,24 @@ export function RichTextWrapper(
 
 			// Whether the wrapper is an editing host, which depends on the
 			// selected block, not necessarily this one.
-			return canHostEditableRoot( getSelectedBlockClientId() );
+			const hasEditableRoot = canHostEditableRoot(
+				getSelectedBlockClientId()
+			);
+
+			if ( hasEditableRoot && hasDefaultEditingMode && isBlockSelected ) {
+				return props.tabIndex ?? 0;
+			}
+			if ( hasEditableRoot && props.tabIndex === 0 ) {
+				return null;
+			}
+			return props.tabIndex;
 		},
-		[ needsEditableRoot ]
+		[
+			shouldDisableEditing,
+			hasDefaultEditingMode,
+			isBlockSelected,
+			props.tabIndex,
+		]
 	);
 	const { getSelectionStart, getSelectionEnd, getBlockRootClientId } =
 		useSelect( blockEditorStore );
@@ -384,7 +409,7 @@ export function RichTextWrapper(
 		'aria-activedescendant': ariaActiveDescendant,
 	} = autocompleteProps;
 	useEffect( () => {
-		if ( ! hasEditableRoot || ! isSelected ) {
+		if ( ! isSelected ) {
 			return;
 		}
 
@@ -418,7 +443,6 @@ export function RichTextWrapper(
 			}
 		};
 	}, [
-		hasEditableRoot,
 		isSelected,
 		ariaAutocomplete,
 		ariaHasPopup,
@@ -434,24 +458,6 @@ export function RichTextWrapper(
 
 	function onFocus() {
 		anchorRef.current?.focus();
-	}
-
-	// Setting tabIndex to 0 is unnecessary, the element is already focusable
-	// because it's contentEditable. This also fixes a Safari bug where it's
-	// not possible to Shift+Click multi select blocks when Shift Clicking
-	// into an element with tabIndex because Safari will focus the element.
-	// However, Safari will correctly ignore nested contentEditable elements.
-	// While the writing flow wrapper is contentEditable (the selected block
-	// supports `editableRoot`), nested editable elements are no longer
-	// focusable areas on their own, so an explicit tabIndex restores their
-	// focusability.
-	let tabIndex = props.tabIndex;
-	if ( ! shouldDisableEditing ) {
-		if ( hasEditableRoot && hasDefaultEditingMode && isBlockSelected ) {
-			tabIndex = props.tabIndex ?? 0;
-		} else if ( hasEditableRoot && props.tabIndex === 0 ) {
-			tabIndex = null;
-		}
 	}
 
 	const TagName = tagName;
